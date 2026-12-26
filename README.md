@@ -6,10 +6,12 @@ Course: **CSE 452 — Graphics & Image Processing Lab**
 Department of Computer Science and Engineering
 Bangladesh University of Business and Technology (BUBT)
 
-| Name | ID | Intake |
-|---|---|---|
-| Md. Mohaimin Mahin | 20235203067 | 44-02 |
-| Tahmid Hasan Siam | 20235203054 | 44-02 |
+| Name |
+|---|
+| Md. Mohaimin Mahin |
+| Tahmid Hasan Siam |
+
+![Gameplay](images/gameplay.png)
 
 ---
 
@@ -105,7 +107,9 @@ the unparseable rows are dropped.
 
 ---
 
-## Reports for the write-up
+## Image-processing report
+
+![The same frame through each filter](images/filters.png)
 
 The game is deliberately just the game — no browsing UI and no screenshots
 written behind your back. The figures for the written report come from a
@@ -176,62 +180,32 @@ its caption already written.
 │   ├── catalogue.py         all 49 operations + captions + dispatcher
 │   └── post_game_report.py  the Matplotlib figures
 │
-├── tests/                   291 tests
-├── tools/generate_report.py batch figure generation
-└── docs/
-    ├── COURSE_MAPPING.md    syllabus topic → file → function
-    └── VIVA_NOTES.md        the questions you should expect, answered
+└── tools/generate_report.py batch figure generation
 ```
 
 The boundary between `graphics`/`imaging` and `game` is strict: the two algorithm packages are standalone libraries that know nothing about Whac-A-Mole, and the game layer contains no algorithms. Each can be read and marked on its own.
 
 ---
 
-## Tests
-
-```bash
-python -m pytest tests -q
-```
-
-291 tests, about 12 seconds. They run headlessly (SDL's dummy video and audio drivers), so no display is needed.
-
-They check *algorithmic properties*, not saved screenshots:
-
-- Bresenham is 8-connected, hits both endpoints, stays within half a pixel of the true line, and gives the same figure drawn in either direction
-- DDA and Bresenham agree on all eight octants
-- Circle pixels lie within ¾ of a pixel of the true radius and have full 8-fold symmetry
-- A filled disc's pixel count matches π r² to within 2 %
-- Cohen–Sutherland and Liang–Barsky return identical results across 4 000 random segments
-- Clipping never increases polygon area
-- **The vectorised convolution matches the naive four-nested-loop version exactly** — this is the important one; the fast path used at runtime is verified against the literal definition of the formula
-- A mean filter preserves a constant image; every derivative mask annihilates one
-- A median filter deletes salt-and-pepper noise *and* preserves a step edge, where a mean filter cannot
-- Erosion and dilation are duals; opening and closing are idempotent and correctly ordered
-- Hysteresis keeps weak edge pixels connected to strong ones and drops isolated ones
-- Rotation preserves distance; `compose(A, B)` applies B first; inverse round-trips
-- The engine runs end to end: every state renders, the clip stack never leaks, the effect thread delivers
-
----
-
 ## Notes on the implementation
 
-A few decisions worth knowing about, because they are the ones a marker is most likely to ask about.
+A few design decisions worth knowing about.
 
 **The background is scan-converted once.** A pure-Python rasteriser cannot redraw a full board sixty times a second. The static board is rendered into its own canvas at start-up and copied over the live frame each tick; only the moving objects are re-rasterised. Start-up costs a few hundred milliseconds, and the game holds 60 FPS.
 
 **Area fills use spans, not per-pixel loops.** The scan-conversion algorithm still decides *which* pixels belong to the shape — it produces one `(y, x_start, x_end)` run per scan-line — and NumPy performs the memory write. The algorithm is ours; only the byte-copy is delegated.
 
-**Convolution loops over the mask, not the image.** `correlate2d_naive` is the direct four-nested-loop transcription of the formula and is what the tests treat as ground truth. The version used at runtime computes the same sum reorganised as nine shifted, weighted array additions — identical arithmetic, roughly a thousand times faster. Both are kept, and the tests assert they agree.
+**Convolution loops over the mask, not the image.** `correlate2d_naive` is the direct four-nested-loop transcription of the formula. The version used at runtime computes the same sum reorganised as nine shifted, weighted array additions — identical arithmetic, roughly a thousand times faster. Both are kept for comparison.
 
 **Filter flashes run on a worker thread.** A full-screen 3×3 correlation takes about 70 ms. Doing that inside the game loop would drop four frames on every hit, so it is handed to a background thread; NumPy releases the interpreter lock during array arithmetic, so it genuinely runs in parallel while the game keeps rendering.
 
-**Clipping is load-bearing, not decorative.** A mole rising out of its hole is a full-size mole standing mostly below the rim, with its silhouette clipped by Sutherland–Hodgman against a window whose bottom edge *is* the hole rim. Remove the clipper and moles slide over the board instead of emerging from it. There is a test for exactly this: nothing may be drawn below `hole.rim_y`.
+**Clipping is load-bearing, not decorative.** A mole rising out of its hole is a full-size mole standing mostly below the rim, with its silhouette clipped by Sutherland–Hodgman against a window whose bottom edge *is* the hole rim. Remove the clipper and moles slide over the board instead of emerging from it.
 
 **All text is vector strokes.** Each glyph is a set of polylines in a 4×6 design grid, scaled by a transformation matrix and rasterised with Bresenham. The font is an application of two syllabus topics rather than an imported asset.
 
 **Sound is synthesised, not sampled.** Every effect is a NumPy waveform built at start-up, so the repository contains no binary audio files. If no audio device is available the module disables itself and the game runs silently.
 
-**One float → uint8 exit point.** `numpy`'s `astype(np.uint8)` truncates: a mean filter over a flat image of intensity 140 computes 139.99999999999997 and stores **139**, darkening an image it should have left untouched. Every conversion goes through `imaging/quantise.py`, which rounds to nearest instead. There is a test asserting a mean filter preserves a constant image.
+**One float → uint8 exit point.** `numpy`'s `astype(np.uint8)` truncates: a mean filter over a flat image of intensity 140 computes 139.99999999999997 and stores **139**, darkening an image it should have left untouched. Every conversion goes through `imaging/quantise.py`, which rounds to nearest instead.
 
 ---
 

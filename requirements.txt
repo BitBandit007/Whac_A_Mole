@@ -20,5 +20,3 @@ numpy>=1.24
 pygame-ce>=2.4
 matplotlib>=3.6
 
-# Development only -- not needed to play the game.
-pytest>=7.0
